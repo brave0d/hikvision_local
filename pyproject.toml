@@ -12,6 +12,7 @@ combine-as-imports = true
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 # Home Assistant 2026.11 aliases httpx to httpx2, which fails once respx has imported httpx.
 # tests/conftest.py provides the respx_mock fixture instead of the plugin.
 addopts = "-p no:respx"
