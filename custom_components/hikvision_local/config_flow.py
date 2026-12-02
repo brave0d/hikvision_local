@@ -23,8 +23,12 @@ from . import HikvisionConfigEntry
 from .const import (
     CONF_ALARM_SERVER_HOST,
     CONF_ALERT_STREAM,
+    CONF_EVENT_HOLD,
     CONF_SET_ALARM_SERVER,
+    DEFAULT_EVENT_HOLD,
     DOMAIN,
+    MAX_EVENT_HOLD,
+    MIN_EVENT_HOLD,
     OLD_DOMAIN,
     RTSP_PORT_FORCED,
 )
@@ -63,6 +67,9 @@ class HikvisionConfigFlow(ConfigFlow, domain=DOMAIN):
                 vol.Required(CONF_SET_ALARM_SERVER, default=True): bool,
                 vol.Required(CONF_ALARM_SERVER_HOST): str,
                 vol.Optional(CONF_ALERT_STREAM, default=False): bool,
+                vol.Optional(CONF_EVENT_HOLD, default=DEFAULT_EVENT_HOLD): vol.All(
+                    vol.Coerce(int), vol.Range(min=MIN_EVENT_HOLD, max=MAX_EVENT_HOLD)
+                ),
                 vol.Optional(RTSP_PORT_FORCED): vol.And(int, vol.Range(min=1)),
             }
         )

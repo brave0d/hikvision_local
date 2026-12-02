@@ -9,7 +9,13 @@ from homeassistant.helpers import issue_registry as ir
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.hikvision_local.const import CONF_ALARM_SERVER_HOST, CONF_SET_ALARM_SERVER, DOMAIN, OLD_DOMAIN
+from custom_components.hikvision_local.const import (
+    CONF_ALARM_SERVER_HOST,
+    CONF_EVENT_HOLD,
+    CONF_SET_ALARM_SERVER,
+    DOMAIN,
+    OLD_DOMAIN,
+)
 from custom_components.hikvision_local.isapi import ISAPIUnauthorizedError
 from tests.conftest import TEST_CONFIG, TEST_HOST
 
@@ -76,7 +82,9 @@ async def test_import_from_hikvision_next(hass: HomeAssistant, mock_isapi_device
 
     assert result["type"] == FlowResultType.CREATE_ENTRY
     assert result["title"] == "Old NVR"
-    assert result["data"] == {**TEST_CONFIG, CONF_SET_ALARM_SERVER: True, CONF_ALARM_SERVER_HOST: HA_URL}
+    # hikvision_next has no hold time; the device uses the default.
+    imported = {key: value for key, value in TEST_CONFIG.items() if key != CONF_EVENT_HOLD}
+    assert result["data"] == {**imported, CONF_SET_ALARM_SERVER: True, CONF_ALARM_SERVER_HOST: HA_URL}
     assert result["result"].unique_id == NVR_SERIAL
 
     # Imported devices aren't offered again.

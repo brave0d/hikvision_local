@@ -64,7 +64,7 @@ What a device gets depends on its model, firmware and settings.
 |--------|-------|-------|
 | Camera | each camera or NVR channel | Main and sub streams; the sub stream is disabled by default. |
 | Image | each camera | Latest snapshot, updated by the snapshot blueprint. |
-| Event binary sensors | each camera, and the NVR for its inputs | On while the device reports the event. Disabled when the event doesn't notify Home Assistant. |
+| Event binary sensors | each camera, and the NVR for its inputs | On while the device reports the event: until it reports the event inactive, or for 15 seconds after its last alert (set "Keep detection sensors on for" when reconfiguring, 3 to 120 seconds). Disabled when the event doesn't notify Home Assistant. |
 | Person, Vehicle | AcuSense cameras | Motion of that target. |
 | Connection | each IP camera on an NVR | Diagnostic. |
 | Detection switches | each camera, and the NVR for its inputs | Turn an event's detection on or off on the device. |

@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 from homeassistant.components.binary_sensor import ENTITY_ID_FORMAT, BinarySensorDeviceClass, BinarySensorEntity
 from homeassistant.const import EntityCategory
-from homeassistant.core import HomeAssistant
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import slugify
 
@@ -51,14 +53,64 @@ async def async_setup_entry(
     async_add_entities(entities)
 
 
-class EventBinarySensor(BinarySensorEntity):
-    """Event detection sensor."""
+class AlertBinarySensor(BinarySensorEntity):
+    """Sensor switched on by the device's alerts.
+
+    It stays on while alerts keep arriving, and turns off when the device reports the event inactive,
+    or when no alert arrived for the hold time.
+    """
 
     _attr_has_entity_name = True
     _attr_is_on = False
+    _attr_should_poll = False
+
+    def __init__(self, device: HikvisionDevice) -> None:
+        """Initialize."""
+        self.device = device
+        self._cancel_hold: CALLBACK_TYPE | None = None
+
+    async def async_added_to_hass(self) -> None:
+        """Receive alerts."""
+        await super().async_added_to_hass()
+        self.device.event_sensors[self.unique_id] = self
+
+    async def async_will_remove_from_hass(self) -> None:
+        """Stop receiving alerts."""
+        self._stop_hold()
+        if self.device.event_sensors.get(self.unique_id) is self:
+            del self.device.event_sensors[self.unique_id]
+        await super().async_will_remove_from_hass()
+
+    @callback
+    def async_alert(self, active: bool, attributes: dict[str, Any] | None = None) -> None:
+        """Turn on for an active alert, or off when the event has ended."""
+        self._stop_hold()
+        self._attr_is_on = active
+        if attributes is not None:
+            self._attr_extra_state_attributes = attributes
+        if active:
+            self._cancel_hold = async_call_later(self.hass, self.device.event_hold, self._hold_expired)
+        self.async_write_ha_state()
+
+    @callback
+    def _hold_expired(self, _now: datetime) -> None:
+        self._cancel_hold = None
+        self._attr_is_on = False
+        self.async_write_ha_state()
+
+    @callback
+    def _stop_hold(self) -> None:
+        if self._cancel_hold:
+            self._cancel_hold()
+            self._cancel_hold = None
+
+
+class EventBinarySensor(AlertBinarySensor):
+    """Event detection sensor."""
 
     def __init__(self, device: HikvisionDevice, device_id: int, event: EventInfo) -> None:
         """Initialize."""
+        super().__init__(device)
         self._attr_unique_id = ENTITY_ID_FORMAT.format(event.unique_id)
         self._attr_translation_key = event.id
         if event.id == EVENT_IO:
@@ -107,15 +159,14 @@ class CameraConnectionBinarySensor(CoordinatorEntity, BinarySensorEntity):
         }
 
 
-class MotionTargetBinarySensor(BinarySensorEntity):
+class MotionTargetBinarySensor(AlertBinarySensor):
     """Motion detection of one target (person or vehicle), from the alert's targetType."""
 
-    _attr_has_entity_name = True
-    _attr_is_on = False
     _attr_device_class = BinarySensorDeviceClass.MOTION
 
     def __init__(self, device: HikvisionDevice, device_id: int, event: EventInfo, target: str) -> None:
         """Initialize."""
+        super().__init__(device)
         self._attr_unique_id = ENTITY_ID_FORMAT.format(f"{event.unique_id}_{target}")
         self._attr_translation_key = f"motion_{target}"
         self._attr_device_info = device.hass_device_info(device_id)

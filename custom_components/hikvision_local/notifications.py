@@ -13,7 +13,7 @@ from urllib.parse import urlparse
 from aiohttp import web
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.config_entries import SOURCE_REAUTH
-from homeassistant.const import CONTENT_TYPE_TEXT_PLAIN, STATE_OFF, STATE_ON, Platform
+from homeassistant.const import CONTENT_TYPE_TEXT_PLAIN, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.entity_registry import async_get
@@ -231,21 +231,16 @@ class EventNotificationsView(HomeAssistantView):
         _LOGGER.debug("UNIQUE_ID: %s", unique_id)
 
         entity_registry = async_get(self.hass)
-        entity_id = entity_registry.async_get_entity_id(Platform.BINARY_SENSOR, DOMAIN, unique_id)
-        if entity_id:
+        if entity_registry.async_get_entity_id(Platform.BINARY_SENSOR, DOMAIN, unique_id):
             # The person and vehicle sensors can be enabled without the motion sensor.
-            self.trigger_target_sensors(entity_registry, unique_id, alert)
-            entity = self.hass.states.get(entity_id)
-            if entity:
-                attributes = dict(entity.attributes)
-                attributes.pop("target_type", None)
+            self.trigger_target_sensors(unique_id, alert)
+            # A disabled sensor isn't added to Home Assistant, so it isn't listed.
+            if sensor := self.device.event_sensors.get(unique_id):
                 if alert.event_state == "inactive":
                     # The event has ended, or the device sends a heartbeat (videoloss).
-                    self.hass.states.async_set(entity_id, STATE_OFF, attributes)
+                    sensor.async_alert(False, {})
                     return
-                if alert.target_type:
-                    attributes["target_type"] = alert.target_type
-                self.hass.states.async_set(entity_id, STATE_ON, attributes)
+                sensor.async_alert(True, {"target_type": alert.target_type} if alert.target_type else {})
                 self.fire_hass_event(alert)
             return
         # For example an event the integration didn't find on this channel at setup.
@@ -253,19 +248,18 @@ class EventNotificationsView(HomeAssistantView):
             "No entity for %s alert on channel %s (unique ID %s)", alert.event_id, alert.channel_id, unique_id
         )
 
-    def trigger_target_sensors(self, entity_registry, unique_id: str, alert: AlertInfo) -> None:
+    def trigger_target_sensors(self, unique_id: str, alert: AlertInfo) -> None:
         """Set the person and vehicle sensors of a motion alert."""
         if alert.event_id != EVENT_MOTION:
             return
         targets = split_targets(alert.target_type)
         for target in MOTION_TARGETS:
-            entity_id = entity_registry.async_get_entity_id(Platform.BINARY_SENSOR, DOMAIN, f"{unique_id}_{target}")
-            if not entity_id or not (entity := self.hass.states.get(entity_id)):
+            if not (sensor := self.device.event_sensors.get(f"{unique_id}_{target}")):
                 continue
             if alert.event_state == "inactive":
-                self.hass.states.async_set(entity_id, STATE_OFF, entity.attributes)
+                sensor.async_alert(False)
             elif target in targets:
-                self.hass.states.async_set(entity_id, STATE_ON, entity.attributes)
+                sensor.async_alert(True)
 
     def fire_hass_event(self, alert: AlertInfo):
         """Fire HASS event."""
