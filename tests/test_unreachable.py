@@ -12,6 +12,7 @@ from custom_components.hikvision_local.const import EVENTS_COORDINATOR
 from custom_components.hikvision_local.hikvision_device import HikvisionDevice
 from custom_components.hikvision_local.isapi import ISAPIClient
 from tests.conftest import TEST_HOST
+from tests.test_alert_stream import ALERT_STREAM_URL, HEARTBEAT, alert_stream_response
 
 STATUS_URL = f"{TEST_HOST}/ISAPI/System/status"
 LOGGER = "custom_components.hikvision_local"
@@ -67,6 +68,52 @@ async def test_request_bytes_unreachable_is_not_a_warning(
     assert not messages(caplog, logging.WARNING)
 
 
+@respx.mock
+async def test_error_response_means_the_device_answers(mock_isapi: ISAPIClient) -> None:
+    """A device that answers with an HTTP error is reachable."""
+    respx.get(STATUS_URL).respond(status_code=500)
+    mock_isapi._session = httpx.AsyncClient()
+    mock_isapi.unreachable = True
+
+    with pytest.raises(httpx.HTTPStatusError):
+        await mock_isapi.request("GET", "System/status")
+
+    assert not mock_isapi.unreachable
+
+
+@respx.mock
+async def test_read_timeout_doesnt_mark_the_device_unreachable(mock_isapi: ISAPIClient) -> None:
+    """A device that accepts the connection but doesn't send a response isn't offline."""
+    respx.get(STATUS_URL).mock(side_effect=httpx.ReadTimeout("timed out"))
+    mock_isapi._session = httpx.AsyncClient()
+
+    with pytest.raises(httpx.ReadTimeout):
+        await mock_isapi.request("GET", "System/status")
+
+    assert not mock_isapi.unreachable
+
+
+@respx.mock
+async def test_alert_stream_tracks_reachability(mock_isapi: ISAPIClient, caplog: pytest.LogCaptureFixture) -> None:
+    """The alert stream raises connection errors as before, and counts toward the device's reachability."""
+    caplog.set_level(logging.INFO, logger=LOGGER)
+    respx.get(ALERT_STREAM_URL).mock(
+        side_effect=[httpx.ConnectError("All connection attempts failed"), alert_stream_response(HEARTBEAT)]
+    )
+    mock_isapi._session = httpx.AsyncClient()
+
+    with pytest.raises(httpx.ConnectError):
+        [xml async for xml in mock_isapi.alert_stream()]
+    assert mock_isapi.unreachable
+    assert len([xml async for xml in mock_isapi.alert_stream()]) == 1
+
+    assert not mock_isapi.unreachable
+    assert messages(caplog, logging.INFO) == [
+        f"{TEST_HOST} doesn't answer: All connection attempts failed",
+        f"{TEST_HOST} answers again",
+    ]
+
+
 @pytest.mark.parametrize("init_integration", ["DS-7608NXI-I2"], indirect=True)
 async def test_offline_device_logs_once(
     hass: HomeAssistant,
@@ -104,13 +151,14 @@ async def test_offline_device_logs_once(
 
 
 @pytest.mark.parametrize("init_integration", ["DS-2CD2386G2-IU"], indirect=True)
-async def test_read_timeout_is_still_a_warning(
+async def test_only_read_timeouts_are_warnings(
     init_integration: MockConfigEntry, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A device that accepts the connection but doesn't send a response isn't offline."""
+    """A read timeout is still a warning; a connect timeout is logged by the client instead."""
     device: HikvisionDevice = init_integration.runtime_data
     caplog.clear()
 
     device.handle_exception(httpx.ReadTimeout("timed out"), "holiday mode")
+    device.handle_exception(httpx.ConnectTimeout("timed out"), "holiday mode")
 
     assert messages(caplog, logging.WARNING) == [f"Timeout | {TEST_HOST} | holiday mode | timed out"]

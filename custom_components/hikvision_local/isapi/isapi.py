@@ -1509,11 +1509,11 @@ class ISAPIClient:
         Ends when the device closes the stream. Raises httpx.ReadTimeout when the device sends
         nothing, not even a heartbeat, for ALERT_STREAM_READ_TIMEOUT seconds.
         """
-        if not self._auth_method:
-            await self._detect_auth_method()
         url = self.get_isapi_url(ALERT_STREAM_PATH)
         timeout = httpx.Timeout(self.timeout, read=ALERT_STREAM_READ_TIMEOUT)
         try:
+            if not self._auth_method:
+                await self._detect_auth_method()
             async with self._session.stream("GET", url, auth=self._auth_method, timeout=timeout) as response:
                 self._answered()
                 try:
