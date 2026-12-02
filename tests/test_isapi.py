@@ -246,6 +246,64 @@ async def test_single_channel_event_fallback(mock_isapi):
     ]
 
 
+async def test_event_fallback_with_scene_change(mock_isapi):
+    """Event/triggers failing on a camera with scene change detection still loads its other events.
+
+    Seen on DS-2CD2347G3-LIS2UY/SL and DS-2CD1047G3H-LIU firmware 5.x, which answer Event/triggers
+    with 500 deviceError but single triggers normally.
+    """
+    responses = {
+        "Event/triggers": {},
+        "Event/triggers/scenechangedetection-1": {
+            "EventTrigger": {"eventType": "scenechangedetection", "videoInputChannelID": "1"}
+        },
+        "Event/channels/capabilities": {
+            "ChannelEventCapList": {
+                "ChannelEventCap": {"eventType": {"@opt": "fielddetection,scenechangedetection"}, "channelID": "1"}
+            }
+        },
+        "Event/triggers/fielddetection-1": {
+            "EventTrigger": {"eventType": "fielddetection", "videoInputChannelID": "1"}
+        },
+    }
+    mock_isapi.request = AsyncMock(side_effect=lambda _, endpoint: responses.get(endpoint, {}))
+
+    events = await mock_isapi.get_supported_events({"SmartCap": {"isSupportSceneChangeDetection": "true"}})
+
+    assert sorted((event.id, event.channel_id) for event in events) == [
+        ("fielddetection", 1),
+        ("scenechangedetection", 1),
+    ]
+
+
+async def test_event_fallback_uses_device_trigger_names(mock_isapi):
+    """For an event type we know by another name, the fallback asks for the device's trigger first, then ours."""
+    responses = {
+        "Event/triggers": {},
+        "Event/channels/capabilities": {
+            "ChannelEventCapList": {
+                "ChannelEventCap": {"eventType": {"@opt": "VMD,shelterAlarm,tamperDetection"}, "channelID": "1"}
+            }
+        },
+        "Event/triggers/VMD-1": {"EventTrigger": {"eventType": "VMD", "videoInputChannelID": "1"}},
+        "Event/triggers/tamperdetection-1": {
+            "EventTrigger": {"eventType": "tamperdetection", "videoInputChannelID": "1"}
+        },
+    }
+    mock_isapi.request = AsyncMock(side_effect=lambda _, endpoint: responses.get(endpoint, {}))
+
+    events = await mock_isapi.get_supported_events({})
+
+    assert [(event.id, event.channel_id) for event in events] == [("motiondetection", 1), ("tamperdetection", 1)]
+    assert [awaited.args[1] for awaited in mock_isapi.request.await_args_list] == [
+        "Event/triggers",
+        "Event/channels/capabilities",
+        "Event/triggers/VMD-1",
+        "Event/triggers/shelterAlarm-1",
+        "Event/triggers/tamperdetection-1",
+    ]
+
+
 async def test_event_fallback_ignores_capabilities_without_event_type(mock_isapi):
     """A capability entry without eventType doesn't stop event discovery."""
     responses = {
