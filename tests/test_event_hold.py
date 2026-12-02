@@ -12,6 +12,7 @@ from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 from custom_components.hikvision_local.const import CONF_EVENT_HOLD, DOMAIN
 from custom_components.hikvision_local.notifications import EventNotificationsView
 from tests.conftest import TEST_CONFIG, load_fixture
+from tests.test_motion_targets import target_entity_ids
 from tests.test_notifications import mock_event_notification
 
 ENTITY_ID = "binary_sensor.ds_7608nxi_i0_0p_s0000000000ccrrj00000000wcvu_2_fielddetection"
@@ -98,11 +99,28 @@ async def test_unloaded_sensor_stops_receiving_alerts(
     device = init_integration.runtime_data
     await send(hass)
 
+    sensors = list(device.event_sensors.values())
+
     assert await hass.config_entries.async_unload(init_integration.entry_id)
     await hass.async_block_till_done()
     await move(hass, freezer, 16)
 
     assert device.event_sensors == {}
+    assert all(sensor._cancel_hold is None for sensor in sensors)
+
+
+@pytest.mark.parametrize("init_integration", ["DS-2CD2386G2-IU"], indirect=True)
+async def test_person_sensor_turns_off_after_hold(
+    hass: HomeAssistant, init_integration: MockConfigEntry, freezer: FrozenDateTimeFactory
+) -> None:
+    """The person sensor is held like the motion sensor, and turns off with it."""
+    entity_ids = target_entity_ids(hass, init_integration)
+    await send(hass, load_fixture("ISAPI/EventNotificationAlert", "vmd_human"))
+    assert hass.states.get(entity_ids["human"]).state == STATE_ON
+
+    await move(hass, freezer, 16)
+    assert hass.states.get(entity_ids["motion"]).state == STATE_OFF
+    assert hass.states.get(entity_ids["human"]).state == STATE_OFF
 
 
 async def test_hold_out_of_range_is_rejected(hass: HomeAssistant) -> None:
