@@ -2,6 +2,7 @@
 
 from http import HTTPStatus
 import logging
+import socket
 from unittest.mock import patch
 
 from homeassistant.const import STATE_OFF, STATE_ON
@@ -9,7 +10,7 @@ from homeassistant.core import HomeAssistant
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.hikvision_local.notifications import EventNotificationsView
+from custom_components.hikvision_local.notifications import MAX_LOGGED_REJECTED_SOURCES, EventNotificationsView
 from tests.conftest import TEST_CONFIG_OUTSIDE_NETWORK
 from tests.test_notifications import mock_event_notification
 
@@ -83,3 +84,38 @@ async def test_rejected_source_is_logged_once(
     assert len(rejected) == 2
     assert "203.0.113.7" in rejected[0]
     assert "alert stream" in rejected[0]
+
+
+@pytest.mark.parametrize("init_integration", ["DS-2CD2386G2-IU"], indirect=True)
+async def test_mapped_local_address_is_accepted(hass: HomeAssistant, init_integration: MockConfigEntry) -> None:
+    """A local IPv4 address seen as IPv4-mapped IPv6 is on the local network."""
+    response = await EventNotificationsView(hass).post(
+        mock_event_notification("ipc_1_fielddetection", remote="::ffff:192.168.1.50")
+    )
+
+    assert response.status == HTTPStatus.OK
+
+
+@pytest.mark.parametrize("mock_config_entry", [TEST_CONFIG_OUTSIDE_NETWORK], indirect=True)
+@pytest.mark.parametrize("init_integration", ["DS-2CD2386G2-IU"], indirect=True)
+async def test_host_lookups_are_cached(hass: HomeAssistant, init_integration: MockConfigEntry) -> None:
+    """Requests from untrusted sources don't each look up the configured host, even when it doesn't resolve."""
+    view = EventNotificationsView(hass)
+    with patch(
+        "custom_components.hikvision_local.notifications.socket.gethostbyname", side_effect=socket.gaierror
+    ) as lookup:
+        for _ in range(3):
+            response = await view.post(mock_event_notification("ipc_1_fielddetection", remote="203.0.113.7"))
+            assert response.status == HTTPStatus.FORBIDDEN
+
+    assert lookup.call_count == 1
+
+
+@pytest.mark.parametrize("init_integration", ["DS-2CD2386G2-IU"], indirect=True)
+async def test_rejected_sources_logged_are_capped(hass: HomeAssistant, init_integration: MockConfigEntry) -> None:
+    """Requests from many addresses don't grow the set of logged sources without limit."""
+    view = EventNotificationsView(hass)
+    for host in range(MAX_LOGGED_REJECTED_SOURCES + 10):
+        await view.post(mock_event_notification("ipc_1_fielddetection", remote=f"203.0.113.{host}"))
+
+    assert len(view.rejected_sources) == MAX_LOGGED_REJECTED_SOURCES

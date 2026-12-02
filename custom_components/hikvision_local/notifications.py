@@ -8,6 +8,7 @@ import ipaddress
 import logging
 import re
 import socket
+import time
 from urllib.parse import urlparse
 
 from aiohttp import web
@@ -37,6 +38,8 @@ CONTENT_TYPE_IMAGE = "image/jpeg"
 MAX_LOGGED_UNSUPPORTED_EVENTS = 50
 ALERT_STREAM_RETRY_FIRST = 10
 HEARTBEAT_EVENT = "videoloss"
+MAX_LOGGED_REJECTED_SOURCES = 100
+RESOLVED_HOST_TTL = 300
 ALERT_STREAM_RETRY_MAX = 300
 
 
@@ -63,6 +66,9 @@ class EventNotificationsView(HomeAssistantView):
         self.unsupported_events: set[str] = set()
         # Sources already logged as rejected, so repeated requests don't flood the log.
         self.rejected_sources: set[str | None] = set()
+        # Addresses of configured hosts, resolved at most once per RESOLVED_HOST_TTL seconds,
+        # so requests from untrusted sources don't each start a DNS lookup.
+        self.resolved_hosts: dict[str, tuple[float, str | None]] = {}
 
     async def post(self, request: web.Request):
         """Accept the POST request from NVR or IP Camera."""
@@ -70,7 +76,7 @@ class EventNotificationsView(HomeAssistantView):
         _LOGGER.debug("--- Incoming event notification ---")
         _LOGGER.debug("Source: %s", request.remote)
         if not await self.is_trusted_source(request.remote):
-            if request.remote not in self.rejected_sources:
+            if request.remote not in self.rejected_sources and len(self.rejected_sources) < MAX_LOGGED_REJECTED_SOURCES:
                 self.rejected_sources.add(request.remote)
                 _LOGGER.warning(
                     "Rejected event notification from %s, which is neither on the local network nor the address "
@@ -111,14 +117,25 @@ class EventNotificationsView(HomeAssistantView):
 
         # A device outside the local network, by the address its configured host resolves to.
         for entry in self.hass.config_entries.async_entries(DOMAIN):
-            if entry.disabled_by or not (hostname := urlparse(entry.data[CONF_HOST]).hostname):
+            if entry.disabled_by or not (hostname := urlparse(entry.data.get(CONF_HOST, "")).hostname):
                 continue
-            try:
-                if ipaddress.ip_address(await self.get_ip(hostname)) == source:
-                    return True
-            except OSError, ValueError:
-                continue
+            if (address := await self.resolve_host(hostname)) and ipaddress.ip_address(address) == source:
+                return True
         return False
+
+    async def resolve_host(self, hostname: str) -> str | None:
+        """Return the address of a configured host, or None if it doesn't resolve, cached for a while."""
+        now = time.monotonic()
+        cached = self.resolved_hosts.get(hostname)
+        if cached and now - cached[0] < RESOLVED_HOST_TTL:
+            return cached[1]
+        try:
+            address = await self.get_ip(hostname)
+            ipaddress.ip_address(address)
+        except OSError, ValueError:
+            address = None
+        self.resolved_hosts[hostname] = (now, address)
+        return address
 
     async def handle_alert(self, xml: str, remote: str | None = None, device: HikvisionDevice | None = None) -> None:
         """Process one alert message: find its device unless given, then update sensors and fire events.
