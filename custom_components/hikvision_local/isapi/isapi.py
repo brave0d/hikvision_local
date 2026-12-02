@@ -473,6 +473,7 @@ class ISAPIClient:
         for event_trigger in get_event_triggers_list(event_triggers):
             if event := create_event_info(event_trigger):
                 events.append(event)
+        triggers_listed = bool(events)
 
         # some devices do not have scenechangedetection in Event/triggers
         if not [e for e in events if e.id == "scenechangedetection"]:
@@ -484,8 +485,9 @@ class ISAPIClient:
                     events.append(event)
 
         # Multi-channel cameras need events fetched per channel. Some devices also answer
-        # Event/triggers with an error or nothing at all; fall back to the channel capabilities.
-        if self.capabilities.is_multi_channel or not events:
+        # Event/triggers with an error or nothing at all; fall back to the channel capabilities,
+        # also when scene change detection was found on its own.
+        if self.capabilities.is_multi_channel or not triggers_listed:
             channels_capabilities = await self.request(GET, "Event/channels/capabilities")
             channel_events = deep_get(channels_capabilities, "ChannelEventCapList.ChannelEventCap", [])
             if isinstance(channel_events, dict):
