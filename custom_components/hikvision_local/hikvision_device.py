@@ -29,6 +29,7 @@ from .const import (
 )
 from .coordinator import AudioAlarmCoordinator, EventsCoordinator, SecondaryCoordinator, SupplementLightCoordinator
 from .isapi import (
+    CONNECTION_ERRORS,
     AlarmServer,
     AnalogCamera,
     EventInfo,
@@ -247,6 +248,10 @@ class HikvisionDevice(ISAPIClient):
 
         error = "Unexpected exception"
 
+        if isinstance(ex, CONNECTION_ERRORS):
+            # ISAPIClient logs once that the device doesn't answer, and once when it answers again.
+            _LOGGER.debug("Connection error | %s | %s | %s", self.host, details, ex)
+            return
         if isinstance(ex, ISAPIUnauthorizedError):
             # Some devices answer 401 for single endpoints, or for a while after a reboot, although
             # the credentials are valid. Ask for them again only when nothing has succeeded for a while.
@@ -265,9 +270,9 @@ class HikvisionDevice(ISAPIClient):
             error = "Unauthorized access"
         elif isinstance(ex, ISAPIForbiddenError):
             error = "Forbidden access"
-        elif isinstance(ex, (httpx.TimeoutException, httpx.ConnectTimeout)):
+        elif isinstance(ex, httpx.TimeoutException):
             error = "Timeout"
-        elif isinstance(ex, (httpx.ConnectError, httpx.NetworkError)):
+        elif isinstance(ex, httpx.NetworkError):
             error = "Connection error"
 
         _LOGGER.warning("%s | %s | %s | %s", error, self.host, details, ex)
