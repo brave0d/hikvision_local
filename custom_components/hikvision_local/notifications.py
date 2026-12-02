@@ -13,11 +13,13 @@ from urllib.parse import urlparse
 from aiohttp import web
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.config_entries import SOURCE_REAUTH
-from homeassistant.const import CONTENT_TYPE_TEXT_PLAIN, Platform
+from homeassistant.const import CONF_HOST, CONTENT_TYPE_TEXT_PLAIN, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.entity_registry import async_get
+from homeassistant.helpers.network import is_cloud_connection
 from homeassistant.util import slugify
+from homeassistant.util.network import is_local
 import httpx
 from requests_toolbelt.multipart import MultipartDecoder
 
@@ -59,12 +61,24 @@ class EventNotificationsView(HomeAssistantView):
         self.device: HikvisionDevice
         self.hass = hass
         self.unsupported_events: set[str] = set()
+        # Sources already logged as rejected, so repeated requests don't flood the log.
+        self.rejected_sources: set[str | None] = set()
 
     async def post(self, request: web.Request):
         """Accept the POST request from NVR or IP Camera."""
 
         _LOGGER.debug("--- Incoming event notification ---")
         _LOGGER.debug("Source: %s", request.remote)
+        if not await self.is_trusted_source(request.remote):
+            if request.remote not in self.rejected_sources:
+                self.rejected_sources.add(request.remote)
+                _LOGGER.warning(
+                    "Rejected event notification from %s, which is neither on the local network nor the address "
+                    "of a configured device. For a device outside the local network, turn on reading events "
+                    "from the device (alert stream)",
+                    request.remote,
+                )
+            return web.Response(status=HTTPStatus.FORBIDDEN, content_type=CONTENT_TYPE_TEXT_PLAIN)
         try:
             xml = await self.parse_event_request(request)
         except Exception as ex:  # pylint: disable=broad-except
@@ -76,6 +90,35 @@ class EventNotificationsView(HomeAssistantView):
                 _LOGGER.debug("Ignoring event notification without content")
 
         return web.Response(status=HTTPStatus.OK, content_type=CONTENT_TYPE_TEXT_PLAIN)
+
+    async def is_trusted_source(self, remote: str | None) -> bool:
+        """Return whether a notification comes from the local network or from a configured device.
+
+        The view can't require authentication, because devices can't send Home Assistant credentials.
+        Without this check, anyone who can reach Home Assistant, for example through Home Assistant
+        Cloud or a port forward, could send alerts.
+        """
+        try:
+            source = ipaddress.ip_address(remote)
+        except TypeError, ValueError:
+            return False
+        if source.version == 6 and source.ipv4_mapped:
+            source = source.ipv4_mapped
+
+        # The same rule as Home Assistant's local-only webhooks.
+        if is_local(source) and not is_cloud_connection(self.hass):
+            return True
+
+        # A device outside the local network, by the address its configured host resolves to.
+        for entry in self.hass.config_entries.async_entries(DOMAIN):
+            if entry.disabled_by or not (hostname := urlparse(entry.data[CONF_HOST]).hostname):
+                continue
+            try:
+                if ipaddress.ip_address(await self.get_ip(hostname)) == source:
+                    return True
+            except OSError, ValueError:
+                continue
+        return False
 
     async def handle_alert(self, xml: str, remote: str | None = None, device: HikvisionDevice | None = None) -> None:
         """Process one alert message: find its device unless given, then update sensors and fire events.
