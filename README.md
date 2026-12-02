@@ -1,6 +1,8 @@
 # Hikvision Local
 
+<!-- ha-marketplace:exclude-start -->
 ![GitHub release (latest by date)](https://img.shields.io/github/v/release/brave0d/hikvision_local?style=flat-square) [![hacs_badge](https://img.shields.io/badge/HACS-Custom-orange.svg)](https://github.com/hacs/integration)
+<!-- ha-marketplace:exclude-end -->
 
 The Home Assistant integration for Hikvision NVRs and IP cameras. Receives and switches detection of alarm events. Provides video streams.
 
@@ -120,26 +122,31 @@ The scope supported features depends on device model, setup and firmware version
 
 ## Installation
 
-[<img src="https://my.home-assistant.io/badges/hacs_repository.svg">](https://my.home-assistant.io/redirect/hacs_repository/?owner=brave0d&repository=hikvision_local&category=integration)
-
 Hikvision Local needs Home Assistant 2026.11 or later.
 
-### With the Marketplace
+<!-- ha-marketplace:exclude-start -->
+[<img src="https://my.home-assistant.io/badges/hacs_repository.svg">](https://my.home-assistant.io/redirect/hacs_repository/?owner=brave0d&repository=hikvision_local&category=integration)
 
-1. Press the button above. The Marketplace, under `Settings / Marketplace`, offers to add the repository as a custom repository, then to download `Hikvision Local`. It needs a GitHub connection.
-2. Integrations with a setup dialog load without a restart. On the `Settings / Devices & Services` page press `+ Add Integration`.
-3. Search for `Hikvision Local` and add your Hikvision device using the setup dialog. Repeat the last 2 steps for more devices.
+Press the button above. The Marketplace, under `Settings / Marketplace`, offers to add the repository as a custom repository, then to download `Hikvision Local`. It needs a GitHub connection.
+
+If you installed Hikvision Local with HACS, upgrading Home Assistant to 2026.11 moves it to the Marketplace with your other downloads; it keeps receiving updates.
+<!-- ha-marketplace:exclude-end -->
+
+### Set up
+
+1. Integrations with a setup dialog load without a restart. On the `Settings / Devices & Services` page press `+ Add Integration`.
+2. Search for `Hikvision Local` and add your Hikvision device using the setup dialog. Repeat both steps for more devices.
 
 Updates appear under `Settings / Updates`.
 
-If you installed Hikvision Local with HACS, upgrading Home Assistant to 2026.11 moves it to the Marketplace with your other downloads; it keeps receiving updates.
-
+<!-- ha-marketplace:exclude-start -->
 ### Manual
 
 1. copy `custom_components/hikvision_local` folder into `config/custom_components`
 2. restart Home Assistant
 3. on `Settings / Devices & Services` page press `+ Add Integration`
 4. search for `Hikvision Local` and add your Hikvision device using config dialog, repeat the last 2 steps for more devices
+<!-- ha-marketplace:exclude-end -->
 
 ### Removal
 
