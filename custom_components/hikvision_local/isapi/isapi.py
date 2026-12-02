@@ -147,6 +147,9 @@ LOG_PAGE_SIZE = 100
 
 _LOGGER = logging.getLogger(__name__)
 
+# The device can't be reached at all, as opposed to answering slowly or with an error.
+CONNECTION_ERRORS = (httpx.ConnectError, httpx.ConnectTimeout)
+
 
 class ISAPIClient:
     """Hikvision ISAPI client."""
@@ -172,6 +175,8 @@ class ISAPIClient:
         self._auth_method: httpx._auth.Auth = None
         # Monotonic time of the first 401 since the last successful request.
         self.unauthorized_since: float | None = None
+        # True from a failed connection until the device answers again.
+        self.unreachable = False
 
         self.rtsp_port_forced = rtsp_port_forced
 
@@ -1474,6 +1479,7 @@ class ISAPIClient:
                 full_url,
                 **request_kwargs,
             )
+            self._answered()
             response.raise_for_status()
             self.unauthorized_since = None
             result = parse_isapi_response(response, present)
@@ -1481,6 +1487,9 @@ class ISAPIClient:
             if data:
                 _LOGGER.debug(">>> payload:\n%s", data)
             _LOGGER.debug("\n%s", result)
+        except CONNECTION_ERRORS as ex:
+            self._connection_failed(ex)
+            raise
         except HTTPStatusError as ex:
             _LOGGER.info("--- [%s] %s\n%s", method, full_url, ex)
             if ex.response.status_code == HTTPStatus.UNAUTHORIZED:
@@ -1504,19 +1513,24 @@ class ISAPIClient:
             await self._detect_auth_method()
         url = self.get_isapi_url(ALERT_STREAM_PATH)
         timeout = httpx.Timeout(self.timeout, read=ALERT_STREAM_READ_TIMEOUT)
-        async with self._session.stream("GET", url, auth=self._auth_method, timeout=timeout) as response:
-            try:
-                response.raise_for_status()
-            except HTTPStatusError as ex:
-                if ex.response.status_code == HTTPStatus.UNAUTHORIZED:
-                    raise ISAPIUnauthorizedError(ex) from ex
-                raise
-            self.unauthorized_since = None
-            _LOGGER.debug("--- [GET] %s opened", url)
-            splitter = AlertStreamSplitter()
-            async for chunk in response.aiter_bytes():
-                for xml in splitter.feed(chunk):
-                    yield xml
+        try:
+            async with self._session.stream("GET", url, auth=self._auth_method, timeout=timeout) as response:
+                self._answered()
+                try:
+                    response.raise_for_status()
+                except HTTPStatusError as ex:
+                    if ex.response.status_code == HTTPStatus.UNAUTHORIZED:
+                        raise ISAPIUnauthorizedError(ex) from ex
+                    raise
+                self.unauthorized_since = None
+                _LOGGER.debug("--- [GET] %s opened", url)
+                splitter = AlertStreamSplitter()
+                async for chunk in response.aiter_bytes():
+                    for xml in splitter.feed(chunk):
+                        yield xml
+        except CONNECTION_ERRORS as ex:
+            self._connection_failed(ex)
+            raise
 
     async def request_bytes(
         self,
@@ -1532,6 +1546,7 @@ class ISAPIClient:
 
             data.setdefault("timeout", self.timeout)
             async with self._session.stream(method, full_url, auth=self._auth_method, **data) as response:
+                self._answered()
                 if response.is_error:
                     body = await response.aread()
                     if not body.lstrip().startswith(b"<?xml"):
@@ -1542,8 +1557,24 @@ class ISAPIClient:
                     return
                 async for chunk in response.aiter_bytes():
                     yield chunk
+        except CONNECTION_ERRORS as ex:
+            self._connection_failed(ex)
         except httpx.HTTPError as ex:
             _LOGGER.warning("Failed request [%s] %s | %s", method, full_url, ex)
+
+    def _connection_failed(self, ex: Exception) -> None:
+        """Log once that the device doesn't answer; later failures go to the debug log."""
+        if self.unreachable:
+            _LOGGER.debug("%s still doesn't answer: %s", self.host, ex)
+            return
+        self.unreachable = True
+        _LOGGER.info("%s doesn't answer: %s", self.host, str(ex) or type(ex).__name__)
+
+    def _answered(self) -> None:
+        """Log once that the device answers again after it didn't."""
+        if self.unreachable:
+            self.unreachable = False
+            _LOGGER.info("%s answers again", self.host)
 
 
 class ISAPISetEventStateMutexError(Exception):
