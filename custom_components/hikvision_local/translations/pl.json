@@ -18,7 +18,8 @@
           "verify_ssl": "Zweryfikuj certyfikat SSL (odznacz dla certyfikatu self-signed)",
           "set_alarm_server": "Ustaw host powiadomień używając następującego adresu:",
           "alarm_server": "Adres Home Assistant dostępny dla urządzenia Hikvision",
-          "alert_stream": "Odczytuj zdarzenia z urządzenia (alert stream)"
+          "alert_stream": "Odczytuj zdarzenia z urządzenia (alert stream)",
+          "event_hold": "Utrzymuj czujniki detekcji włączone przez (sekundy)"
         },
         "data_description": {
           "host": "Adres rejestratora lub kamery z http:// lub https://, na przykład http://192.168.1.64",
@@ -28,7 +29,8 @@
           "set_alarm_server": "Pozwól integracji ustawić Notifications Host urządzenia na Home Assistant, aby zdarzenia docierały. Ustawienie jest cofane po wyładowaniu lub usunięciu integracji",
           "alarm_server": "Adres Home Assistant osiągalny z urządzenia, na przykład http://192.168.1.10:8123",
           "rtsp_port_forced": "Tylko gdy port RTSP zgłaszany przez urządzenie nie jest tym właściwym, na przykład przy przekierowaniu portów",
-          "alert_stream": "Integracja utrzymuje połączenie z urządzeniem i odczytuje jego zdarzenia, więc urządzenie nie musi łączyć się z Home Assistant, a host powiadomień nie jest używany. Włącz, gdy powiadomienia nie docierają, na przykład ze starego oprogramowania, które Home Assistant odrzuca"
+          "alert_stream": "Integracja utrzymuje połączenie z urządzeniem i odczytuje jego zdarzenia, więc urządzenie nie musi łączyć się z Home Assistant, a host powiadomień nie jest używany. Włącz, gdy powiadomienia nie docierają, na przykład ze starego oprogramowania, które Home Assistant odrzuca",
+          "event_hold": "Jak długo czujnik detekcji pozostaje włączony po ostatnim alarmie zdarzenia, chyba że urządzenie zgłosi zakończenie zdarzenia. Urządzenia powtarzają alarmy, dopóki detekcja trwa"
         },
         "menu_options": {
           "import_hikvision_next": "Importuj urządzenie z hikvision_next",

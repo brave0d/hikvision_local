@@ -18,7 +18,9 @@ from .const import (
     AUDIO_ALARM_COORDINATOR,
     CONF_ALARM_SERVER_HOST,
     CONF_ALERT_STREAM,
+    CONF_EVENT_HOLD,
     CONF_SET_ALARM_SERVER,
+    DEFAULT_EVENT_HOLD,
     DOMAIN,
     EVENTS,
     EVENTS_COORDINATOR,
@@ -65,6 +67,9 @@ class HikvisionDevice(ISAPIClient):
         self.alert_stream_enabled = config.get(CONF_ALERT_STREAM, False)
         self.control_alarm_server_host = config[CONF_SET_ALARM_SERVER] and not self.alert_stream_enabled
         self.alarm_server_host = config[CONF_ALARM_SERVER_HOST]
+        self.event_hold = config.get(CONF_EVENT_HOLD, DEFAULT_EVENT_HOLD)
+        # Detection sensors added to Home Assistant, by unique ID, for alerts to switch on and off.
+        self.event_sensors: dict[str, Any] = {}
 
         # init ISAPI client
         host = config[CONF_HOST]

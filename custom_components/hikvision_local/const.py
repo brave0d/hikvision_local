@@ -13,6 +13,11 @@ RTSP_PORT_FORCED: Final = "rtsp_port_forced"
 CONF_SET_ALARM_SERVER: Final = "set_alarm_server"
 CONF_ALARM_SERVER_HOST: Final = "alarm_server"
 CONF_ALERT_STREAM: Final = "alert_stream"
+# Seconds a detection sensor stays on after the last alert of its event.
+CONF_EVENT_HOLD: Final = "event_hold"
+DEFAULT_EVENT_HOLD: Final = 15
+MIN_EVENT_HOLD: Final = 3
+MAX_EVENT_HOLD: Final = 120
 ALARM_SERVER_PATH = "/api/hikvision_local"
 
 EVENTS_COORDINATOR: Final = "events"

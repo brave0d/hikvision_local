@@ -14,7 +14,9 @@ import xmltodict
 from custom_components.hikvision_local.const import (
     CONF_ALARM_SERVER_HOST,
     CONF_ALERT_STREAM,
+    CONF_EVENT_HOLD,
     CONF_SET_ALARM_SERVER,
+    DEFAULT_EVENT_HOLD,
     DOMAIN,
     RTSP_PORT_FORCED,
 )
@@ -30,6 +32,7 @@ TEST_CONFIG = {
     CONF_SET_ALARM_SERVER: False,
     CONF_ALARM_SERVER_HOST: "",
     CONF_ALERT_STREAM: False,
+    CONF_EVENT_HOLD: DEFAULT_EVENT_HOLD,
 }
 TEST_CONFIG_WITH_ALARM_SERVER = {
     **TEST_CLIENT,
