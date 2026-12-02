@@ -501,12 +501,18 @@ class ISAPIClient:
                         event_id = EVENTS_ALTERNATE_ID[event_id]
                     if event_id not in EVENTS:
                         continue
-                    if not [e for e in events if (e.id == event_id and e.channel_id == channel_id)]:
-                        trigger_id = f"{event_id}-{channel_id}"
+                    if [e for e in events if (e.id == event_id and e.channel_id == channel_id)]:
+                        continue
+                    trigger_ids = [f"{event_id}-{channel_id}"]
+                    if event_type.lower() != event_id:
+                        # Devices name triggers after their own event type (VMD-1), not ours (motiondetection-1).
+                        trigger_ids.insert(0, f"{event_type}-{channel_id}")
+                    for trigger_id in trigger_ids:
                         event_trigger = await self.request(GET, f"Event/triggers/{trigger_id}")
                         event_trigger = deep_get(event_trigger, "EventTrigger", {})
                         if event := create_event_info(event_trigger, trigger_id):
                             events.append(event)
+                            break
 
         return events
 
