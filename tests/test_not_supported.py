@@ -16,7 +16,7 @@ from custom_components.hikvision_local.diagnostics import async_get_config_entry
 from custom_components.hikvision_local.hikvision_device import HikvisionDevice
 from custom_components.hikvision_local.isapi import ISAPIClient, ISAPIForbiddenError, ISAPINotSupportedError
 from custom_components.hikvision_local.isapi.isapi import response_status_reason
-from tests.conftest import TEST_CONFIG, TEST_HOST, load_fixture, mock_device_endpoints
+from tests.conftest import TEST_CONFIG, TEST_HOST, challenge_unauthenticated, load_fixture, mock_device_endpoints
 from tests.test_import_hikvision_next import old_entry
 
 ENDPOINT = "ContentMgmt/InputProxy/channels"
@@ -28,19 +28,9 @@ def response_status(reason: str) -> str:
     return load_fixture("ISAPI/ResponseStatus", reason)
 
 
-# Device tests log these on every request, unrelated to 403 answers.
-AUTH_DETECTION_NOISE = ("Authentication method not detected", "response.headers")
-
-
 def warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
     """Warnings and errors the integration logged."""
-    return [
-        r.getMessage()
-        for r in caplog.records
-        if r.name.startswith(LOGGER)
-        and r.levelno >= logging.WARNING
-        and not r.getMessage().startswith(AUTH_DETECTION_NOISE)
-    ]
+    return [r.getMessage() for r in caplog.records if r.name.startswith(LOGGER) and r.levelno >= logging.WARNING]
 
 
 def debug_messages(caplog: pytest.LogCaptureFixture) -> list[str]:
@@ -120,7 +110,9 @@ async def test_not_supported_device_info_in_setup(
 ) -> None:
     """The setup form doesn't blame permissions for a device that says it doesn't support device info."""
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
-    respx.get(f"{TEST_HOST}/ISAPI/System/deviceInfo").respond(status_code=403, text=response_status("notSupport"))
+    respx.get(f"{TEST_HOST}/ISAPI/System/deviceInfo").mock(
+        side_effect=challenge_unauthenticated(response_status("notSupport"), status_code=403)
+    )
 
     result = await hass.config_entries.flow.async_configure(result["flow_id"], user_input=TEST_CONFIG)
 

@@ -6,6 +6,7 @@ from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_USERNAME, CONF_VE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import slugify
+import httpx
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 import respx
@@ -24,6 +25,7 @@ from custom_components.hikvision_local.isapi import ISAPIClient
 
 TEST_HOST_IP = "1.0.0.255"
 TEST_HOST = f"http://{TEST_HOST_IP}"
+DIGEST_CHALLENGE = 'Digest realm="testrealm", qop="auth", nonce="dcd98b7102dd2f0e8b11d0f600bfb0c093", opaque="799d5"'
 TEST_CLIENT = {CONF_HOST: TEST_HOST, CONF_USERNAME: "u1", CONF_PASSWORD: "***"}
 
 TEST_CONFIG = {
@@ -119,6 +121,8 @@ def mock_endpoint(endpoint, file=None, status_code=200):
     path = f"ISAPI/{endpoint.replace('/', '.')}"
     if not file:
         return respx.get(url).respond(status_code=status_code)
+    if endpoint == "System/deviceInfo":
+        return respx.get(url).mock(side_effect=challenge_unauthenticated(load_fixture(path, file)))
     return respx.get(url).respond(text=load_fixture(path, file))
 
 
@@ -141,8 +145,22 @@ def mock_device_endpoints(model, device_url=TEST_HOST):
         elif response := data.get("response"):
             if "format=json" in endpoint:
                 respx.get(url).respond(json=response)
+            elif endpoint == "System/deviceInfo":
+                # The integration detects the authentication method from this endpoint's challenge.
+                respx.get(url).mock(side_effect=challenge_unauthenticated(xmltodict.unparse(response)))
             else:
                 respx.get(url).respond(text=xmltodict.unparse(response))
+
+
+def challenge_unauthenticated(text: str, status_code: int = 200):
+    """Answer like a device: 401 with a digest challenge without credentials, the response with them."""
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if "authorization" not in request.headers:
+            return httpx.Response(401, headers={"WWW-Authenticate": DIGEST_CHALLENGE})
+        return httpx.Response(status_code, text=text)
+
+    return respond
 
 
 @pytest.fixture
@@ -150,9 +168,8 @@ def mock_isapi(respx_mock, request):
     """Mock ISAPI instance."""
 
     device_url = getattr(request, "param", TEST_HOST)
-    digest_header = 'Digest realm="testrealm", qop="auth", nonce="dcd98b7102dd2f0e8b11d0f600bfb0c093", opaque="799d5"'
     respx.get(f"{device_url}/ISAPI/System/deviceInfo").respond(
-        status_code=401, headers={"WWW-Authenticate": digest_header}
+        status_code=401, headers={"WWW-Authenticate": DIGEST_CHALLENGE}
     )
     isapi = ISAPIClient(**TEST_CLIENT)
     return isapi
