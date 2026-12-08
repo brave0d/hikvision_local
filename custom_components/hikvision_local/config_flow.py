@@ -33,7 +33,7 @@ from .const import (
     RTSP_PORT_FORCED,
 )
 from .hikvision_device import HikvisionDevice
-from .isapi import ISAPIForbiddenError, ISAPIUnauthorizedError
+from .isapi import ISAPIForbiddenError, ISAPINotSupportedError, ISAPIUnauthorizedError
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -110,6 +110,10 @@ class HikvisionConfigFlow(ConfigFlow, domain=DOMAIN):
                 device = HikvisionDevice(self.hass, data=user_input_validated)
                 await device.get_device_info()
 
+            except ISAPINotSupportedError as ex:
+                # Not a permission problem, so don't say it is.
+                _LOGGER.warning(ex.message)
+                errors["base"] = "unknown"
             except ISAPIForbiddenError:
                 errors["base"] = "insufficient_permission"
             except ISAPIUnauthorizedError:
@@ -170,6 +174,10 @@ class HikvisionConfigFlow(ConfigFlow, domain=DOMAIN):
             try:
                 device = HikvisionDevice(self.hass, data=data)
                 await device.get_device_info()
+            except ISAPINotSupportedError as ex:
+                # Not a permission problem, so don't say it is.
+                _LOGGER.warning(ex.message)
+                errors["base"] = "unknown"
             except ISAPIForbiddenError:
                 errors["base"] = "insufficient_permission"
             except ISAPIUnauthorizedError:

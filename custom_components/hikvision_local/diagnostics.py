@@ -193,7 +193,12 @@ async def get_isapi_data(isapi, endpoint: str) -> dict:
         else:
             response = await isapi.request(GET, endpoint)
         entry["response"] = anonymise_data(response)
-    except (HTTPStatusError, ISAPIUnauthorizedError, ISAPIForbiddenError) as ex:
+    except ISAPIForbiddenError as ex:
+        entry["status_code"] = ex.response.status_code
+        if ex.reason:
+            # notSupport for a feature the device doesn't have, lowPrivilege for a missing permission.
+            entry["reason"] = ex.reason
+    except (HTTPStatusError, ISAPIUnauthorizedError) as ex:
         entry["status_code"] = ex.response.status_code
     except Exception as ex:  # noqa: BLE001
         entry["error"] = ex

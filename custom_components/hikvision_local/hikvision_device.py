@@ -38,6 +38,7 @@ from .isapi import (
     IPCamera,
     ISAPIClient,
     ISAPIForbiddenError,
+    ISAPINotSupportedError,
     ISAPIUnauthorizedError,
 )
 from .isapi.const import EVENT_IO
@@ -273,6 +274,9 @@ class HikvisionDevice(ISAPIClient):
             self.unauthorized_since = None
             self.entry.async_start_reauth(self.hass)
             error = "Unauthorized access"
+        elif isinstance(ex, ISAPINotSupportedError):
+            # Requests here are for features the integration found on the device, so it's unexpected.
+            error = "Not supported"
         elif isinstance(ex, ISAPIForbiddenError):
             error = "Forbidden access"
         elif isinstance(ex, httpx.TimeoutException):

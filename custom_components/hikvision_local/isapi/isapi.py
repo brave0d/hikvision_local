@@ -14,6 +14,7 @@ import re
 from typing import Any
 from urllib.parse import quote, urljoin, urlparse
 import uuid
+from xml.parsers.expat import ExpatError
 
 import httpx
 from httpx import HTTPStatusError
@@ -1503,7 +1504,7 @@ class ISAPIClient:
             if ex.response.status_code == HTTPStatus.UNAUTHORIZED:
                 raise ISAPIUnauthorizedError(ex) from ex
             if ex.response.status_code == HTTPStatus.FORBIDDEN and not self.pending_initialization:
-                raise ISAPIForbiddenError(ex) from ex
+                raise forbidden_error(ex) from ex
             if self.pending_initialization:
                 # supress http errors during initialization
                 return {}
@@ -1615,11 +1616,67 @@ class ISAPIUnauthorizedError(Exception):
         self.response = ex.response
 
 
+# Reasons Hikvision gives in a 403 for a feature the device doesn't have, such as NVR channels on a
+# camera (notSupport) or an alarm input port it lacks (invalidOperation). A missing permission is
+# lowPrivilege. invalidOperation is generic, so only reads count as not supported: a refused change
+# stays a warning.
+NOT_SUPPORTED_REASONS = ("notSupport", "invalidOperation")
+
+
+def response_status_reason(response: httpx.Response) -> str | None:
+    """Return the subStatusCode of a Hikvision error response, in XML or JSON, or None."""
+    text = response.text.lstrip("\ufeff").strip()
+    try:
+        if text.startswith("{"):
+            reason = json.loads(text).get("subStatusCode")
+            reason = reason.strip() if isinstance(reason, str) else reason
+        elif text.startswith("<"):
+            reason = deep_get(xmltodict.parse(text), "ResponseStatus.subStatusCode")
+        else:
+            return None
+    except ValueError, ExpatError, AttributeError:
+        return None
+    return reason if isinstance(reason, str) and reason else None
+
+
+def forbidden_error(ex: HTTPStatusError) -> ISAPIForbiddenError:
+    """Return the error for a 403: a read the device doesn't support, or a missing permission."""
+    if ex.request.method == GET and response_status_reason(ex.response) in NOT_SUPPORTED_REASONS:
+        return ISAPINotSupportedError(ex)
+    return ISAPIForbiddenError(ex)
+
+
 class ISAPIForbiddenError(Exception):
-    """HTTP Error 403."""
+    """HTTP Error 403, for a missing permission or a reason the device doesn't say."""
 
     def __init__(self, ex: HTTPStatusError, *args) -> None:
         """Initialize exception."""
-        self.message = f"Forbidden request {ex.request.url}, check user permissions."
         self.response = ex.response
+        self.reason = response_status_reason(ex.response)
+        self.message = self.describe(ex.request.url)
+        self.log()
+
+    def describe(self, url: httpx.URL) -> str:
+        """Return the message for the request."""
+        reason = f" ({self.reason})" if self.reason else ""
+        return f"Forbidden request {url}{reason}, check user permissions."
+
+    def log(self) -> None:
+        """Log the error. A missing permission can hide a feature, so it's a warning."""
         _LOGGER.warning(self.message)
+
+
+class ISAPINotSupportedError(ISAPIForbiddenError):
+    """HTTP Error 403 for a feature the device doesn't have.
+
+    Expected when probing features, as diagnostics do, so it's logged at debug level only. Callers
+    that expect the feature report it themselves.
+    """
+
+    def describe(self, url: httpx.URL) -> str:
+        """Return the message for the request."""
+        return f"Not supported by the device: {url} ({self.reason})"
+
+    def log(self) -> None:
+        """Log the error."""
+        _LOGGER.debug(self.message)
