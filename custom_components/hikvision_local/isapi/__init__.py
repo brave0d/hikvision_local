@@ -2,6 +2,7 @@ from .isapi import (  # noqa: F401
     CONNECTION_ERRORS,
     ISAPIClient,
     ISAPIForbiddenError,
+    ISAPINotSupportedError,
     ISAPISetEventStateMutexError,
     ISAPIUnauthorizedError,
     ISAPIUnsupportedEventError,

@@ -130,7 +130,14 @@ def mock_device_endpoints(model, device_url=TEST_HOST):
     for endpoint, data in diagnostics["data"]["ISAPI"].items():
         url = f"{device_url}/ISAPI/{endpoint}"
         if status_code := data.get("status_code"):
-            respx.get(url).respond(status_code=status_code)
+            text = ""
+            if reason := data.get("reason"):
+                # Diagnostics record why a device answered 403, not the whole body.
+                text = (
+                    "<ResponseStatus><statusCode>4</statusCode><statusString>Invalid Operation</statusString>"
+                    f"<subStatusCode>{reason}</subStatusCode></ResponseStatus>"
+                )
+            respx.get(url).respond(status_code=status_code, text=text)
         elif response := data.get("response"):
             if "format=json" in endpoint:
                 respx.get(url).respond(json=response)

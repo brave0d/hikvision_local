@@ -38,6 +38,7 @@ from .isapi import (
     IPCamera,
     ISAPIClient,
     ISAPIForbiddenError,
+    ISAPINotSupportedError,
     ISAPIUnauthorizedError,
 )
 from .isapi.const import EVENT_IO
@@ -256,6 +257,10 @@ class HikvisionDevice(ISAPIClient):
         if isinstance(ex, CONNECTION_ERRORS):
             # ISAPIClient logs once that the device doesn't answer, and once when it answers again.
             _LOGGER.debug("Connection error | %s | %s | %s", self.host, details, ex)
+            return
+        if isinstance(ex, ISAPINotSupportedError):
+            # The device doesn't have the feature, which isn't a fault.
+            _LOGGER.debug("Not supported | %s | %s | %s", self.host, details, ex.message)
             return
         if isinstance(ex, ISAPIUnauthorizedError):
             # Some devices answer 401 for single endpoints, or for a while after a reboot, although
