@@ -12,7 +12,14 @@ from pytest_homeassistant.common import MockConfigEntry
 import respx
 
 from custom_components.hikvision_local.const import DOMAIN
-from tests.conftest import TEST_CONFIG, TEST_CONFIG_OUTSIDE_NETWORK, TEST_HOST, load_fixture, mock_endpoint
+from tests.conftest import (
+    TEST_CONFIG,
+    TEST_CONFIG_OUTSIDE_NETWORK,
+    TEST_HOST,
+    challenge_unauthenticated,
+    load_fixture,
+    mock_endpoint,
+)
 
 
 @pytest.mark.parametrize("mock_isapi_device", ["DS-7608NXI-I2"], indirect=True)
@@ -149,7 +156,7 @@ async def test_reconfiguration(hass: HomeAssistant, init_integration: MockConfig
     TEST_HOST2 = "https://1.0.0.100"
     url = f"{TEST_HOST2}/ISAPI/System/deviceInfo"
     path = "ISAPI/System.deviceInfo"
-    respx.get(url).respond(text=load_fixture(path, "ipc1"))
+    respx.get(url).mock(side_effect=challenge_unauthenticated(load_fixture(path, "ipc1")))
 
     result = await entry.start_reconfigure_flow(hass)
 

@@ -141,8 +141,7 @@ async def test_offline_device_logs_once(
 
     assert not messages(caplog, logging.WARNING)
     # The coordinator logs one error when its update fails and one info line when it recovers.
-    fetch_errors = [m for m in messages(caplog, logging.ERROR) if m.startswith("Error fetching")]
-    assert fetch_errors == [f"Error fetching hikvision_local data: {TEST_HOST} doesn't answer"]
+    assert messages(caplog, logging.ERROR) == [f"Error fetching hikvision_local data: {TEST_HOST} doesn't answer"]
     assert messages(caplog, logging.INFO) == [
         f"{TEST_HOST} doesn't answer: All connection attempts failed",
         f"{TEST_HOST} answers again",
