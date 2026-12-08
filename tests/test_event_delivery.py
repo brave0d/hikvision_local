@@ -68,6 +68,18 @@ async def test_no_issue_when_integration_sets_alarm_server(
 
 
 @pytest.mark.parametrize("init_integration", ["DS-2CD2386G2-IU"], indirect=True)
+async def test_last_event_sensor_disabled_by_default(hass: HomeAssistant, init_integration: MockConfigEntry) -> None:
+    """The sensor changes with every alert, so it's off until the user turns it on."""
+
+    registry = er.async_get(hass)
+    serial_no = init_integration.runtime_data.device_info.serial_no
+    entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"{serial_no}_last_alert")
+    assert registry.async_get(entity_id).disabled_by == er.RegistryEntryDisabler.INTEGRATION
+    assert hass.states.get(entity_id) is None
+
+
+@pytest.mark.usefixtures("entity_registry_enabled_by_default")
+@pytest.mark.parametrize("init_integration", ["DS-2CD2386G2-IU"], indirect=True)
 async def test_last_event_sensor(hass: HomeAssistant, init_integration: MockConfigEntry) -> None:
     """The sensor shows when the device last sent an alert, and which one."""
 

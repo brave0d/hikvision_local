@@ -72,7 +72,7 @@ What a device gets depends on its model, firmware and settings.
 | Alarm output, Holiday mode | NVR | |
 | Light | cameras with a supplement light | ColorVu white light or IR, with brightness. |
 | Audio alarm | cameras with a speaker | Sound and volume, how many times it plays, and a test button. |
-| Storage, Notifications host, Last event | each device | Diagnostic sensors. |
+| Storage, Notifications host, Last event | each device | Diagnostic sensors. Last event is disabled by default. |
 
 ### Blueprints
 
@@ -172,7 +172,7 @@ Updates appear under `Settings / Updates`.
 
 If events don't arrive:
 - Home Assistant shows a repair issue when the device's Notifications Host is unset (`0.0.0.0`) or uses another path, such as `/api/hikvision` from hikvision_next.
-- The device's "Last event" diagnostic sensor shows when it last sent an alert. If it never changes, the device doesn't reach Home Assistant. Check the address, the port and any firewall between them.
+- The device's "Last event" diagnostic sensor shows when it last sent an alert, and which one. It is disabled by default: enable it in the device's entity list. If it never changes, the device doesn't reach Home Assistant. Check the address, the port and any firewall between them. The sensor changes with every alert, which can be several times a second, and each change adds an entry to the activity log, so disable it again once events arrive. Devices added with version 2.3.0 or earlier keep it enabled until you disable it.
 - If the device can't reach Home Assistant, or Home Assistant rejects its notifications (for example "Missing 'Host' header in request" in the log, from old firmware), turn on "Read events from the device (alert stream)" when reconfiguring the integration. The integration then keeps a connection open to the device and reads its events from `/ISAPI/Event/notification/alertStream`. The notifications host isn't used, so the integration doesn't set it; clear it in the device's web interface if it points at Home Assistant, or events arrive twice.
 
 ## Reporting issues

@@ -118,6 +118,9 @@ class LastAlertSensor(RestoreSensor):
     _attr_device_class = SensorDeviceClass.TIMESTAMP
     _attr_should_poll = False
     _attr_translation_key = "last_alert"
+    # It changes with every alert, which can be several a second, and each change is an activity
+    # entry. It's for troubleshooting event delivery, so users turn it on when they need it.
+    _attr_entity_registry_enabled_default = False
 
     def __init__(self, entry: HikvisionConfigEntry) -> None:
         """Initialize."""
