@@ -2,6 +2,7 @@
 
 import json
 import logging
+from unittest.mock import patch
 
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.core import HomeAssistant
@@ -16,6 +17,7 @@ from custom_components.hikvision_local.hikvision_device import HikvisionDevice
 from custom_components.hikvision_local.isapi import ISAPIClient, ISAPIForbiddenError, ISAPINotSupportedError
 from custom_components.hikvision_local.isapi.isapi import response_status_reason
 from tests.conftest import TEST_CONFIG, TEST_HOST, load_fixture, mock_device_endpoints
+from tests.test_import_hikvision_next import old_entry
 
 ENDPOINT = "ContentMgmt/InputProxy/channels"
 URL = f"{TEST_HOST}/ISAPI/{ENDPOINT}"
@@ -131,7 +133,8 @@ async def test_not_supported_device_info_in_setup(
     [
         (load_fixture("ISAPI/ResponseStatus", "lowPrivilege"), "lowPrivilege"),
         ("\ufeff" + load_fixture("ISAPI/ResponseStatus", "notSupport"), "notSupport"),
-        ('\ufeff{"statusCode": 4, "subStatusCode": "notSupport"}', "notSupport"),
+        ('\ufeff{"statusCode": 4, "subStatusCode": " notSupport "}', "notSupport"),
+        ('{"statusCode": 4, "subStatusCode": "lowPrivilege"}', "lowPrivilege"),
         ("<ResponseStatus><statusCode>4</statusCode></ResponseStatus>", None),
         ('<ResponseStatus><subStatusCode a="1">notSupport</subStatusCode></ResponseStatus>', None),
         ("<ResponseStatus><subStatusCode>", None),
@@ -144,6 +147,7 @@ async def test_not_supported_device_info_in_setup(
         "xml",
         "xml-bom",
         "json-bom",
+        "json",
         "no-reason",
         "unexpected-shape",
         "truncated",
@@ -197,3 +201,41 @@ async def test_recorded_reason_is_replayed(mock_isapi: ISAPIClient, tmp_path, mo
 
     with pytest.raises(ISAPINotSupportedError):
         await mock_isapi.request("GET", ENDPOINT)
+
+
+@respx.mock
+@pytest.mark.parametrize("reason", ["notSupport", "invalidOperation"])
+async def test_refused_change_is_a_warning(
+    mock_isapi: ISAPIClient, caplog: pytest.LogCaptureFixture, reason: str
+) -> None:
+    """A change the device refuses is reported, whatever reason it gives."""
+    endpoint = "System/IO/outputs/1/trigger"
+    respx.put(f"{TEST_HOST}/ISAPI/{endpoint}").respond(status_code=403, text=response_status(reason))
+    mock_isapi._session = httpx.AsyncClient()
+
+    with pytest.raises(ISAPIForbiddenError) as error:
+        await mock_isapi.request("PUT", endpoint, data="<IOPortData/>")
+
+    assert not isinstance(error.value, ISAPINotSupportedError)
+    assert warnings(caplog) == [f"Forbidden request {TEST_HOST}/ISAPI/{endpoint} ({reason}), check user permissions."]
+
+
+@patch("custom_components.hikvision_local.isapi.ISAPIClient.get_device_info")
+async def test_not_supported_device_info_in_import(
+    get_device_info_mock, hass: HomeAssistant, mock_isapi: ISAPIClient
+) -> None:
+    """Setting up from a hikvision_next entry doesn't blame permissions for a not-supported answer either."""
+    entry = old_entry(hass)
+    request = httpx.Request("GET", f"{TEST_HOST}/ISAPI/System/deviceInfo")
+    response = httpx.Response(403, text=response_status("notSupport"), request=request)
+    get_device_info_mock.side_effect = ISAPINotSupportedError(
+        httpx.HTTPStatusError("403", request=request, response=response)
+    )
+
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"next_step_id": "import_hikvision_next"}
+    )
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {"entry_id": entry.entry_id})
+
+    assert result["errors"] == {"base": "unknown"}

@@ -1618,7 +1618,8 @@ class ISAPIUnauthorizedError(Exception):
 
 # Reasons Hikvision gives in a 403 for a feature the device doesn't have, such as NVR channels on a
 # camera (notSupport) or an alarm input port it lacks (invalidOperation). A missing permission is
-# lowPrivilege.
+# lowPrivilege. invalidOperation is generic, so only reads count as not supported: a refused change
+# stays a warning.
 NOT_SUPPORTED_REASONS = ("notSupport", "invalidOperation")
 
 
@@ -1628,6 +1629,7 @@ def response_status_reason(response: httpx.Response) -> str | None:
     try:
         if text.startswith("{"):
             reason = json.loads(text).get("subStatusCode")
+            reason = reason.strip() if isinstance(reason, str) else reason
         elif text.startswith("<"):
             reason = deep_get(xmltodict.parse(text), "ResponseStatus.subStatusCode")
         else:
@@ -1638,8 +1640,8 @@ def response_status_reason(response: httpx.Response) -> str | None:
 
 
 def forbidden_error(ex: HTTPStatusError) -> ISAPIForbiddenError:
-    """Return the error for a 403: not supported by the device, or a missing permission."""
-    if response_status_reason(ex.response) in NOT_SUPPORTED_REASONS:
+    """Return the error for a 403: a read the device doesn't support, or a missing permission."""
+    if ex.request.method == GET and response_status_reason(ex.response) in NOT_SUPPORTED_REASONS:
         return ISAPINotSupportedError(ex)
     return ISAPIForbiddenError(ex)
 
