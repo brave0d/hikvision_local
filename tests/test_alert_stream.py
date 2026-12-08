@@ -117,6 +117,7 @@ async def test_client_alert_stream_unauthorized(mock_isapi: ISAPIClient) -> None
         [xml async for xml in mock_isapi.alert_stream()]
 
 
+@pytest.mark.usefixtures("entity_registry_enabled_by_default")
 @pytest.mark.parametrize("mock_config_entry", [TEST_CONFIG_ALERT_STREAM], indirect=True)
 @pytest.mark.parametrize("init_integration", [("DS-2CD2386G2-IU", True)], indirect=True)
 async def test_alerts_from_stream(
@@ -185,6 +186,7 @@ async def test_alert_stream_reconnects(
         await hass.async_block_till_done()
 
 
+@pytest.mark.usefixtures("entity_registry_enabled_by_default")
 @pytest.mark.parametrize("init_integration", ["DS-2CD2386G2-IU"], indirect=True)
 async def test_no_alert_stream_by_default(hass: HomeAssistant, respx_mock, init_integration: MockConfigEntry) -> None:
     """Without the option, the integration doesn't open the alert stream."""
