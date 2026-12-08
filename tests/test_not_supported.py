@@ -3,16 +3,19 @@
 import json
 import logging
 
+from homeassistant.config_entries import SOURCE_USER
 from homeassistant.core import HomeAssistant
 import httpx
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 import respx
 
+from custom_components.hikvision_local.const import DOMAIN
 from custom_components.hikvision_local.diagnostics import async_get_config_entry_diagnostics
 from custom_components.hikvision_local.hikvision_device import HikvisionDevice
 from custom_components.hikvision_local.isapi import ISAPIClient, ISAPIForbiddenError, ISAPINotSupportedError
-from tests.conftest import TEST_HOST, load_fixture, mock_device_endpoints
+from custom_components.hikvision_local.isapi.isapi import response_status_reason
+from tests.conftest import TEST_CONFIG, TEST_HOST, load_fixture, mock_device_endpoints
 
 ENDPOINT = "ContentMgmt/InputProxy/channels"
 URL = f"{TEST_HOST}/ISAPI/{ENDPOINT}"
@@ -23,13 +26,23 @@ def response_status(reason: str) -> str:
     return load_fixture("ISAPI/ResponseStatus", reason)
 
 
+# Device tests log these on every request, unrelated to 403 answers.
+AUTH_DETECTION_NOISE = ("Authentication method not detected", "response.headers")
+
+
 def warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
-    """Warnings about 403 answers. Device tests also log unrelated authentication detection errors."""
+    """Warnings and errors the integration logged."""
     return [
         r.getMessage()
         for r in caplog.records
-        if r.name.startswith(LOGGER) and r.levelno >= logging.WARNING and "Forbidden" in r.getMessage()
+        if r.name.startswith(LOGGER)
+        and r.levelno >= logging.WARNING
+        and not r.getMessage().startswith(AUTH_DETECTION_NOISE)
     ]
+
+
+def debug_messages(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [r.getMessage() for r in caplog.records if r.name.startswith(LOGGER) and r.levelno == logging.DEBUG]
 
 
 @respx.mock
@@ -46,6 +59,7 @@ async def test_not_supported_is_not_a_warning(
     mock_isapi: ISAPIClient, caplog: pytest.LogCaptureFixture, response: httpx.Response
 ) -> None:
     """A 403 for a feature the device doesn't have raises ISAPINotSupportedError and logs no warning."""
+    caplog.set_level(logging.DEBUG, logger=LOGGER)
     respx.get(URL).mock(return_value=response)
     mock_isapi._session = httpx.AsyncClient()
 
@@ -55,6 +69,7 @@ async def test_not_supported_is_not_a_warning(
     # Callers that handle 403 still catch it.
     assert isinstance(error.value, ISAPIForbiddenError)
     assert not warnings(caplog)
+    assert f"Not supported by the device: {URL} ({error.value.reason})" in debug_messages(caplog)
 
 
 @respx.mock
@@ -82,10 +97,10 @@ async def test_forbidden_is_a_warning(
 
 
 @pytest.mark.parametrize("init_integration", ["DS-2CD2386G2-IU"], indirect=True)
-async def test_not_supported_in_update_is_not_a_warning(
+async def test_expected_feature_not_supported_is_a_warning(
     init_integration: MockConfigEntry, respx_mock: respx.MockRouter, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A request for a feature the device doesn't have isn't reported as a fault."""
+    """A feature the integration found answering "not supported" later, as in polling, is still reported."""
     device: HikvisionDevice = init_integration.runtime_data
     respx_mock.get(URL).respond(status_code=403, text=response_status("notSupport"))
     caplog.clear()
@@ -94,7 +109,53 @@ async def test_not_supported_in_update_is_not_a_warning(
         await device.request("GET", ENDPOINT)
     device.handle_exception(error.value, "channels")
 
-    assert not warnings(caplog)
+    assert warnings(caplog) == [f"Not supported | {TEST_HOST} | channels | {error.value}"]
+
+
+@respx.mock
+async def test_not_supported_device_info_in_setup(
+    hass: HomeAssistant, mock_isapi: ISAPIClient, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The setup form doesn't blame permissions for a device that says it doesn't support device info."""
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    respx.get(f"{TEST_HOST}/ISAPI/System/deviceInfo").respond(status_code=403, text=response_status("notSupport"))
+
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], user_input=TEST_CONFIG)
+
+    assert result.get("errors") == {"base": "unknown"}
+    assert warnings(caplog) == [f"Not supported by the device: {TEST_HOST}/ISAPI/System/deviceInfo (notSupport)"]
+
+
+@pytest.mark.parametrize(
+    ("text", "reason"),
+    [
+        (load_fixture("ISAPI/ResponseStatus", "lowPrivilege"), "lowPrivilege"),
+        ("\ufeff" + load_fixture("ISAPI/ResponseStatus", "notSupport"), "notSupport"),
+        ('\ufeff{"statusCode": 4, "subStatusCode": "notSupport"}', "notSupport"),
+        ("<ResponseStatus><statusCode>4</statusCode></ResponseStatus>", None),
+        ('<ResponseStatus><subStatusCode a="1">notSupport</subStatusCode></ResponseStatus>', None),
+        ("<ResponseStatus><subStatusCode>", None),
+        ("[1, 2]", None),
+        ("{not json", None),
+        ("Forbidden", None),
+        ("", None),
+    ],
+    ids=[
+        "xml",
+        "xml-bom",
+        "json-bom",
+        "no-reason",
+        "unexpected-shape",
+        "truncated",
+        "json-list",
+        "bad-json",
+        "text",
+        "empty",
+    ],
+)
+def test_response_status_reason(text: str, reason: str | None) -> None:
+    """The reason is read from XML or JSON bodies, and anything unexpected gives None."""
+    assert response_status_reason(httpx.Response(403, text=text)) == reason
 
 
 @pytest.mark.parametrize("init_integration", ["DS-2CD2386G2-IU"], indirect=True)

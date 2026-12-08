@@ -258,10 +258,6 @@ class HikvisionDevice(ISAPIClient):
             # ISAPIClient logs once that the device doesn't answer, and once when it answers again.
             _LOGGER.debug("Connection error | %s | %s | %s", self.host, details, ex)
             return
-        if isinstance(ex, ISAPINotSupportedError):
-            # The device doesn't have the feature, which isn't a fault.
-            _LOGGER.debug("Not supported | %s | %s | %s", self.host, details, ex.message)
-            return
         if isinstance(ex, ISAPIUnauthorizedError):
             # Some devices answer 401 for single endpoints, or for a while after a reboot, although
             # the credentials are valid. Ask for them again only when nothing has succeeded for a while.
@@ -278,6 +274,9 @@ class HikvisionDevice(ISAPIClient):
             self.unauthorized_since = None
             self.entry.async_start_reauth(self.hass)
             error = "Unauthorized access"
+        elif isinstance(ex, ISAPINotSupportedError):
+            # Requests here are for features the integration found on the device, so it's unexpected.
+            error = "Not supported"
         elif isinstance(ex, ISAPIForbiddenError):
             error = "Forbidden access"
         elif isinstance(ex, httpx.TimeoutException):

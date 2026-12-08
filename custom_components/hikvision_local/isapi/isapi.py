@@ -1624,7 +1624,7 @@ NOT_SUPPORTED_REASONS = ("notSupport", "invalidOperation")
 
 def response_status_reason(response: httpx.Response) -> str | None:
     """Return the subStatusCode of a Hikvision error response, in XML or JSON, or None."""
-    text = response.text.strip()
+    text = response.text.lstrip("\ufeff").strip()
     try:
         if text.startswith("{"):
             reason = json.loads(text).get("subStatusCode")
@@ -1667,7 +1667,8 @@ class ISAPIForbiddenError(Exception):
 class ISAPINotSupportedError(ISAPIForbiddenError):
     """HTTP Error 403 for a feature the device doesn't have.
 
-    Expected when probing features, so it's logged at debug level only.
+    Expected when probing features, as diagnostics do, so it's logged at debug level only. Callers
+    that expect the feature report it themselves.
     """
 
     def describe(self, url: httpx.URL) -> str:
